@@ -62,56 +62,127 @@
   const header = document.getElementById('tinyai-header');
   const conversationHistory = [];
 
-  // Math solver function
+  // Math solver function with comprehensive capabilities
   function solveMath(text) {
     try {
       // Clean the input
       let expr = text.toLowerCase()
         .replace(/what is|what's|how much is|calculate|solve|compute|equals|=/gi, '')
-        .replace(/x/gi, '*')
-        .replace(/times/gi, '*')
-        .replace(/plus/gi, '+')
-        .replace(/minus/gi, '-')
-        .replace(/divided by|divide by/gi, '/')
-        .replace(/\^/g, '**')
-        .replace(/squared/gi, '**2')
-        .replace(/cubed/gi, '**3')
-        .replace(/\s+/g, '')  // Remove all spaces
+        .replace(/–/g, '-')  // Replace en-dash
         .trim();
       
-      // Validate it's a math expression
-      if (!/^[\d\+\-\*\/\(\)\.\*]+$/.test(expr)) {
-        throw new Error('Not a valid math expression');
+      // Math constants
+      expr = expr.replace(/\bpi\b/g, 'Math.PI');
+      expr = expr.replace(/\be\b/g, 'Math.E');
+      
+      // Trigonometric functions
+      expr = expr.replace(/sin\s*\(/g, 'Math.sin(');
+      expr = expr.replace(/cos\s*\(/g, 'Math.cos(');
+      expr = expr.replace(/tan\s*\(/g, 'Math.tan(');
+      expr = expr.replace(/asin\s*\(/g, 'Math.asin(');
+      expr = expr.replace(/acos\s*\(/g, 'Math.acos(');
+      expr = expr.replace(/atan\s*\(/g, 'Math.atan(');
+      
+      // Logarithms
+      expr = expr.replace(/ln\s*\(/g, 'Math.log(');
+      expr = expr.replace(/log\s*\(/g, 'Math.log10(');
+      expr = expr.replace(/log10\s*\(/g, 'Math.log10(');
+      expr = expr.replace(/log2\s*\(/g, 'Math.log2(');
+      
+      // Other math functions
+      expr = expr.replace(/sqrt\s*\(/g, 'Math.sqrt(');
+      expr = expr.replace(/abs\s*\(/g, 'Math.abs(');
+      expr = expr.replace(/floor\s*\(/g, 'Math.floor(');
+      expr = expr.replace(/ceil\s*\(/g, 'Math.ceil(');
+      expr = expr.replace(/round\s*\(/g, 'Math.round(');
+      expr = expr.replace(/exp\s*\(/g, 'Math.exp(');
+      expr = expr.replace(/pow\s*\(/g, 'Math.pow(');
+      expr = expr.replace(/min\s*\(/g, 'Math.min(');
+      expr = expr.replace(/max\s*\(/g, 'Math.max(');
+      
+      // Word replacements
+      expr = expr.replace(/x/gi, '*');
+      expr = expr.replace(/\btimes\b/gi, '*');
+      expr = expr.replace(/\bplus\b/gi, '+');
+      expr = expr.replace(/\bminus\b/gi, '-');
+      expr = expr.replace(/divided by|divide by/gi, '/');
+      expr = expr.replace(/\bmod\b/gi, '%');
+      expr = expr.replace(/\bsquared\b/gi, '**2');
+      expr = expr.replace(/\bcubed\b/gi, '**3');
+      expr = expr.replace(/\bsquare root of\b/gi, 'Math.sqrt(');
+      
+      // Power notation
+      expr = expr.replace(/\^/g, '**');
+      
+      // Factorial handling
+      if (expr.includes('!')) {
+        expr = expr.replace(/(\d+)!/g, (match, num) => {
+          const n = parseInt(num);
+          if (n < 0 || n > 170) return 'Infinity';
+          let result = 1;
+          for (let i = 2; i <= n; i++) result *= i;
+          return result;
+        });
+      }
+      
+      // Handle percentage
+      expr = expr.replace(/(\d+(?:\.\d+)?)\s*%/g, '($1/100)');
+      
+      // Clean up spaces
+      expr = expr.replace(/\s+/g, '');
+      
+      // Fix double negatives
+      expr = expr.replace(/--/g, '+');
+      expr = expr.replace(/\+-/g, '-');
+      
+      // Validate it's safe to evaluate
+      if (!/^[0-9\+\-\*\/\(\)\.\,\sMath\w]+$/.test(expr)) {
+        throw new Error('Invalid expression');
       }
       
       // Safely evaluate
       const result = Function('"use strict"; return (' + expr + ')')();
       
       if (isNaN(result) || !isFinite(result)) {
-        return `I couldn't compute that. Please check your expression and try again.`;
+        return `The result is undefined or infinite. Please check your expression.`;
       }
       
-      // Format the result nicely
-      const formatted = Number.isInteger(result) ? result : result.toFixed(6).replace(/\.?0+$/, '');
+      // Format the result
+      const formatted = Number.isInteger(result) ? result : result.toFixed(8).replace(/\.?0+$/, '');
       
       let response = `**${text}** = **${formatted}**\n\n`;
       
-      // Add extra info for interesting results
-      if (Math.abs(result) > 0.001) {
-        response += `📊 Additional formats:\n`;
-        response += `• Decimal: ${result}\n`;
-        if (Math.abs(result) >= 1000 || Math.abs(result) < 0.01) {
-          response += `• Scientific: ${result.toExponential(4)}\n`;
-        }
-        if (result > 0) {
-          response += `• Square root: ${Math.sqrt(result).toFixed(4)}\n`;
-        }
+      // Add detailed information
+      response += `📊 Details:\n`;
+      response += `• Exact value: ${result}\n`;
+      
+      if (Math.abs(result) >= 1000 || (Math.abs(result) < 0.01 && result !== 0)) {
+        response += `• Scientific notation: ${result.toExponential(4)}\n`;
+      }
+      
+      if (result > 0 && result !== 1) {
+        response += `• Square root: ${Math.sqrt(result).toFixed(6)}\n`;
+        response += `• Logarithm (base 10): ${Math.log10(result).toFixed(6)}\n`;
+        response += `• Natural log: ${Math.log(result).toFixed(6)}\n`;
+      }
+      
+      if (result < 0) {
+        response += `• Absolute value: ${Math.abs(result)}\n`;
+      }
+      
+      if (Number.isInteger(result) && result > 0 && result <= 20) {
+        let factorial = 1;
+        for (let i = 2; i <= result; i++) factorial *= i;
+        response += `• Factorial (${result}!): ${factorial}\n`;
       }
       
       return response;
     } catch (e) {
-      // If math parsing fails, return error
-      return `I couldn't calculate that expression. Try formats like: "4*4", "15+27", or "(10+5)*3"`;
+      return `I couldn't calculate that. Try these formats:
+• Basic: "4*4", "15+27", "-7+3"
+• Functions: "sqrt(16)", "sin(pi/2)", "log(100)"
+• Advanced: "5!", "50%", "2^8"
+• Constants: "pi", "e"`;
     }
   }
 
@@ -312,8 +383,10 @@ Important algorithms:
 Good algorithm design improves program efficiency dramatically.`;
     }
     
-    // History topics
-    if (lower.includes('world war') || lower.includes('ww2') || lower.includes('wwii')) {
+    // History topics - COMPREHENSIVE
+    
+    // World Wars
+    if (lower.includes('world war 2') || lower.includes('ww2') || lower.includes('wwii') || lower.includes('second world war')) {
       return `World War II (1939-1945) was the deadliest conflict in human history, involving most of the world's nations.
 
 Key events:
@@ -335,6 +408,980 @@ Impact:
 • Nuclear age began
 
 The war reshaped global politics, economics, and society for decades to come.`;
+    }
+    
+    if (lower.includes('world war 1') || lower.includes('ww1') || lower.includes('wwi') || lower.includes('first world war')) {
+      return `World War I (1914-1918), "The Great War," was the first global conflict of the 20th century.
+
+Causes:
+• Militarism, Alliances, Imperialism, Nationalism (MAIN)
+• Assassination of Archduke Franz Ferdinand (June 28, 1914)
+• Complex alliance system that escalated tensions
+
+Major participants:
+- Central Powers: Germany, Austria-Hungary, Ottoman Empire, Bulgaria
+- Allied Powers: France, UK, Russia, Italy (1915), USA (1917)
+
+Key battles:
+• Battle of the Somme (1916): Over 1 million casualties
+• Verdun (1916): Longest battle, 700,000+ casualties
+• Battle of Jutland (1916): Major naval battle
+
+New warfare:
+• Trench warfare
+• Chemical weapons (mustard gas, chlorine)
+• Tanks, aircraft, submarines
+
+Consequences:
+• 17+ million deaths
+• Treaty of Versailles (1919) - harsh terms for Germany
+• Collapse of empires: Austro-Hungarian, Ottoman, Russian, German
+• League of Nations established
+• Set stage for WWII`;
+    }
+    
+    // American History
+    if (lower.includes('american revolution') || lower.includes('revolutionary war')) {
+      return `The American Revolution (1775-1783) was the colonial revolt where 13 American colonies gained independence from Britain.
+
+Causes:
+• "No taxation without representation"
+• British taxes: Stamp Act (1765), Tea Act (1773)
+• Boston Massacre (1770), Boston Tea Party (1773)
+• Intolerable Acts (1774)
+
+Key events:
+• Battles of Lexington and Concord (April 19, 1775) - "Shot heard round the world"
+• Declaration of Independence (July 4, 1776)
+• Battle of Saratoga (1777) - Turning point
+• Valley Forge winter (1777-78)
+• Battle of Yorktown (1781) - British surrender
+
+Important figures:
+• George Washington - Commander-in-Chief
+• Benjamin Franklin - Diplomat
+• Thomas Jefferson - Declaration author
+• Paul Revere - Midnight ride
+• King George III - British monarch
+
+Result:
+• Treaty of Paris (1783) recognized US independence
+• Established democratic republic
+• Inspired other revolutionary movements
+• Created foundation for US Constitution (1787)`;
+    }
+    
+    if (lower.includes('civil war') && (lower.includes('american') || lower.includes('us'))) {
+      return `The American Civil War (1861-1865) was fought between Northern states (Union) and Southern states (Confederacy).
+
+Causes:
+• Slavery and states' rights debates
+• Economic differences (industrial North vs agricultural South)
+• Election of Abraham Lincoln (1860)
+• Secession of 11 Southern states
+
+Major battles:
+• Fort Sumter (1861) - War begins
+• Bull Run/Manassas (1861) - First major battle
+• Antietam (1862) - Bloodiest single day (23,000 casualties)
+• Gettysburg (1863) - Turning point
+• Vicksburg (1863) - Split Confederacy
+• Sherman's March to the Sea (1864)
+• Appomattox (1865) - Lee surrenders to Grant
+
+Key figures:
+• Abraham Lincoln - Union President
+• Jefferson Davis - Confederate President
+• Ulysses S. Grant - Union General
+• Robert E. Lee - Confederate General
+• William T. Sherman - Union General
+
+Impact:
+• 620,000-750,000 deaths (2% of population)
+• Emancipation Proclamation (1863)
+• 13th Amendment abolished slavery (1865)
+• Reconstruction Era (1865-1877)
+• Preserved the United States as one nation`;
+    }
+    
+    // Ancient History
+    if (lower.includes('roman empire') || lower.includes('ancient rome')) {
+      return `The Roman Empire (27 BC - 476 AD in West, 1453 AD in East) was one of history's greatest civilizations.
+
+Rise:
+• Roman Republic founded 509 BC
+• Punic Wars defeated Carthage (264-146 BC)
+• Julius Caesar's conquests and assassination (44 BC)
+• Augustus became first Emperor (27 BC)
+
+Golden Age (Pax Romana):
+• 27 BC - 180 AD
+• Peace, prosperity, expansion
+• Greatest extent under Trajan (117 AD)
+• Stretched from Britain to Middle East
+
+Achievements:
+• Engineering: Roads, aqueducts, Colosseum, Pantheon
+• Law: Roman Law basis for modern legal systems
+• Language: Latin influenced Romance languages
+• Military: Legendary legions
+• Governance: Senate, citizenship concepts
+
+Decline:
+• Crisis of the Third Century (235-284 AD)
+• Division into East/West (395 AD)
+• Barbarian invasions
+• Economic troubles, political instability
+• Western Empire fell 476 AD
+• Eastern (Byzantine) Empire lasted until 1453
+
+Legacy:
+• Architecture, engineering, law, language
+• Christianity became state religion (380 AD)
+• Foundation of Western civilization`;
+    }
+    
+    if (lower.includes('ancient egypt') || lower.includes('egyptian') && lower.includes('pyramid')) {
+      return `Ancient Egypt (c. 3100 BC - 30 BC) was one of the world's first great civilizations.
+
+Periods:
+• Old Kingdom (2686-2181 BC) - Pyramid Age
+• Middle Kingdom (2055-1650 BC) - Classical period
+• New Kingdom (1550-1077 BC) - Imperial age
+
+Major achievements:
+• Great Pyramids of Giza (c. 2560 BC)
+  - Great Pyramid: 146m tall, 2.3 million stone blocks
+  - Built for Pharaoh Khufu
+  - Only surviving Ancient Wonder
+• Hieroglyphic writing system
+• Advanced mathematics and astronomy
+• Medicine and mummification
+• Irrigation and agriculture along Nile
+
+Famous pharaohs:
+• Khufu - Great Pyramid builder
+• Hatshepsut - Powerful female pharaoh
+• Akhenaten - Monotheistic reformer
+• Tutankhamun - "King Tut," tomb discovered 1922
+• Ramesses II - Great builder and warrior
+• Cleopatra VII - Last pharaoh (30 BC)
+
+Culture:
+• Polytheistic religion (Ra, Osiris, Isis, Anubis)
+• Afterlife beliefs and mummification
+• Pharaohs seen as gods
+• Advanced art and architecture
+
+End: Became Roman province after Cleopatra's death (30 BC)`;
+    }
+    
+    // Medieval History
+    if (lower.includes('middle ages') || lower.includes('medieval')) {
+      return `The Middle Ages (c. 476-1453 AD) spanned from the fall of Rome to the Renaissance.
+
+Early Middle Ages (476-1000):
+• Fall of Western Roman Empire (476)
+• Rise of Byzantine Empire
+• Spread of Christianity
+• Islamic Golden Age begins (622 AD)
+• Charlemagne's empire (768-814)
+• Viking Age (793-1066)
+
+High Middle Ages (1000-1250):
+• Feudal system established
+• Crusades (1095-1291)
+• Growth of cities and trade
+• Gothic cathedrals built
+• Universities founded (Bologna, Paris, Oxford)
+• Magna Carta signed (1215)
+
+Late Middle Ages (1250-1453):
+• Black Death/Bubonic Plague (1347-1353) - killed 1/3 of Europe
+• Hundred Years' War (1337-1453)
+• Great Schism in Catholic Church (1378-1417)
+• Fall of Constantinople (1453) - end of Byzantine Empire
+
+Society:
+• Feudalism: King → Lords → Knights → Peasants
+• Catholic Church dominated life
+• Manor system - self-sufficient estates
+• Knights and chivalry
+• Limited literacy (mostly clergy)
+
+Legacy:
+• Common law development
+• University system
+• Gothic architecture
+• Foundation for nation-states`;
+    }
+    
+    // Cold War
+    if (lower.includes('cold war')) {
+      return `The Cold War (1947-1991) was the geopolitical tension between the USA and USSR after WWII.
+
+Origins:
+• Ideological conflict: Capitalism vs Communism
+• Iron Curtain descended across Europe (1946)
+• Truman Doctrine and Marshall Plan (1947)
+• Berlin Blockade (1948-49)
+
+Major events:
+• Korean War (1950-53)
+• Space Race: Sputnik (1957), Moon landing (1969)
+• Berlin Wall built (1961)
+• Cuban Missile Crisis (1962) - closest to nuclear war
+• Vietnam War (1955-75)
+• Soviet invasion of Afghanistan (1979)
+
+Nuclear arms race:
+• Mutually Assured Destruction (MAD)
+• Nuclear stockpiles grew to 70,000+ weapons
+• Treaties: SALT, START, INF
+
+Proxy wars fought worldwide:
+• Korea, Vietnam, Afghanistan, Angola, Nicaragua
+
+Ending:
+• Mikhail Gorbachev's reforms: Glasnost, Perestroika
+• Fall of Berlin Wall (November 9, 1989)
+• Collapse of USSR (December 26, 1991)
+
+Impact:
+• Shaped global politics for 44 years
+• Space race advanced technology
+• Decolonization movements
+• NATO vs Warsaw Pact
+• Nuclear threat remained constant`;
+    }
+    
+    // French Revolution
+    if (lower.includes('french revolution')) {
+      return `The French Revolution (1789-1799) overthrew the monarchy and transformed French society.
+
+Causes:
+• Financial crisis and debt from wars
+• Inequality: 3 estates (clergy, nobles, commoners)
+• Enlightenment ideas of liberty and equality
+• Poor harvests and bread shortages
+• Weak King Louis XVI
+
+Key events:
+• Estates-General called (May 1789)
+• Tennis Court Oath (June 20, 1789)
+• Storming of the Bastille (July 14, 1789)
+• Declaration of Rights of Man (August 1789)
+• Women's March on Versailles (October 1789)
+• King's flight to Varennes (1791)
+• France declared republic (1792)
+
+Reign of Terror (1793-94):
+• Maximilien Robespierre led Committee of Public Safety
+• 16,000-40,000 executed by guillotine
+• King Louis XVI executed (January 1793)
+• Queen Marie Antoinette executed (October 1793)
+
+Napoleon's rise:
+• Coup d'état (1799) - Napoleon took power
+• Became Emperor (1804)
+• Reformed law (Napoleonic Code)
+• Conquered much of Europe
+
+Legacy:
+• End of absolute monarchy in France
+• Spread of democratic ideals
+• Nationalism movements across Europe
+• Inspired revolutions worldwide
+• "Liberty, Equality, Fraternity"`;
+    }
+    
+    // Renaissance
+    if (lower.includes('renaissance')) {
+      return `The Renaissance (14th-17th century) was a cultural rebirth in Europe after the Middle Ages.
+
+Origins:
+• Started in Italy (Florence) in 14th century
+• Rediscovery of Classical (Greek/Roman) texts
+• Wealthy merchant families (Medici) patronized arts
+• Spread across Europe by 1500s
+
+Key characteristics:
+• Humanism - focus on human potential
+• Individualism and secular thinking
+• Revival of classical learning
+• Scientific inquiry and observation
+• Artistic innovation
+
+Major figures:
+
+Art:
+• Leonardo da Vinci - Mona Lisa, Last Supper, polymath
+• Michelangelo - Sistine Chapel, David sculpture
+• Raphael - School of Athens
+• Donatello - Bronze David
+
+Literature:
+• Dante Alighieri - Divine Comedy
+• Francesco Petrarch - Father of Humanism
+• William Shakespeare - Plays and sonnets
+• Miguel de Cervantes - Don Quixote
+
+Science:
+• Nicolaus Copernicus - Heliocentric model
+• Galileo Galilei - Telescope, astronomy
+• Andreas Vesalius - Human anatomy
+• Johannes Gutenberg - Printing press (1440s)
+
+Innovations:
+• Linear perspective in art
+• Oil painting techniques
+• Scientific method
+• Banking and accounting systems
+• Printing press revolutionized knowledge
+
+Impact:
+• Transition from Medieval to Modern era
+• Foundation for Scientific Revolution
+• Spread of literacy and knowledge
+• Birth of modern diplomacy`;
+    }
+    
+    // Industrial Revolution
+    if (lower.includes('industrial revolution')) {
+      return `The Industrial Revolution (c. 1760-1840) transformed economies from agrarian to industrial.
+
+Origins:
+• Started in Britain in late 18th century
+• Spread to Europe and North America
+• Agricultural improvements freed labor
+• Coal and iron resources available
+
+Key inventions:
+• Steam engine - James Watt (1769)
+• Spinning jenny - James Hargreaves (1764)
+• Power loom - Edmund Cartwright (1785)
+• Cotton gin - Eli Whitney (1793)
+• Locomotive - George Stephenson (1814)
+• Telegraph - Samuel Morse (1837)
+
+Major changes:
+• Factory system replaced cottage industry
+• Mass production techniques
+• Urbanization - cities grew rapidly
+• Transportation revolution (railways, steamships)
+• New social classes emerged
+
+Working conditions:
+• Long hours (12-16 hour days)
+• Dangerous factories
+• Child labor widespread
+• Low wages, poor living conditions
+• Led to labor movements and unions
+
+Economic impact:
+• Capitalism expanded
+• Standard of living eventually rose
+• Global trade increased
+• Banking and finance grew
+• Wealth gap widened
+
+Social changes:
+• Middle class expanded
+• Public education spread
+• Women entered workforce
+• Social reform movements
+• Environmental pollution began
+
+Legacy:
+• Foundation of modern economy
+• Technological progress accelerated
+• Changed relationship with nature
+• Set stage for Second Industrial Revolution (1870-1914)`;
+    }
+    
+    // HISTORICAL FIGURES - People who made crucial events
+    
+    // World Leaders & Politicians
+    if (lower.includes('abraham lincoln')) {
+      return `Abraham Lincoln (1809-1865) - 16th President of the United States
+
+Early life:
+• Born in Kentucky log cabin (February 12, 1809)
+• Self-educated, became lawyer in Illinois
+• Served in Illinois legislature and US House
+• Lost several elections before winning presidency
+
+Presidency (1861-1865):
+• Elected 1860, causing Southern secession
+• Led Union through Civil War
+• Preserved the United States as one nation
+• Issued Emancipation Proclamation (January 1, 1863)
+  - Freed slaves in Confederate states
+  - Changed war's purpose to include ending slavery
+
+Key achievements:
+• Gettysburg Address (November 1863)
+  - "government of the people, by the people, for the people"
+• Pushed for 13th Amendment (abolished slavery)
+• Modernized economy, supported transcontinental railroad
+• Established Thanksgiving as national holiday
+
+Assassination:
+• Shot by John Wilkes Booth at Ford's Theatre (April 14, 1865)
+• Died April 15, 1865 - just days after war ended
+• First US president assassinated
+
+Legacy:
+• Widely regarded as greatest US president
+• Preserved democracy and ended slavery
+• "Great Emancipator"
+• Symbol of unity and equality`;
+    }
+    
+    if (lower.includes('george washington')) {
+      return `George Washington (1732-1799) - "Father of His Country," 1st US President
+
+Early life:
+• Born in Virginia (February 22, 1732)
+• Surveyor and plantation owner
+• French and Indian War veteran
+
+Revolutionary War:
+• Commander-in-Chief of Continental Army (1775-1783)
+• Won crucial battles despite disadvantages
+• Valley Forge winter (1777-78) - held army together
+• Defeated British at Yorktown (1781)
+• Voluntarily resigned commission (1783) - unprecedented
+
+Presidency (1789-1797):
+• Unanimously elected first president (twice)
+• Established precedents for office
+• Created cabinet system
+• Remained neutral in European wars
+• Signed Jay Treaty with Britain
+• Crushed Whiskey Rebellion (1794)
+
+Farewell Address (1796):
+• Warned against political parties
+• Cautioned against foreign alliances
+• Set two-term precedent (followed until FDR)
+
+Character:
+• Led by example and moral authority
+• Refused to become king
+• Voluntarily gave up power
+• Owned slaves but freed them in his will
+
+Death: December 14, 1799
+
+Legacy:
+• Essential to American independence
+• Defined presidency as servant of people
+• Capital city named after him
+• On $1 bill and quarter`;
+    }
+    
+    if (lower.includes('winston churchill')) {
+      return `Winston Churchill (1874-1965) - British Prime Minister, WWII leader
+
+Early life:
+• Born November 30, 1874 to aristocratic family
+• War correspondent and soldier
+• Captured and escaped in Boer War (1899)
+
+Political career:
+• Member of Parliament from 1900
+• Served in multiple cabinet positions
+• First Lord of Admiralty in WWI
+• Out of power in 1930s, warned about Hitler
+
+WWII Leadership (1940-1945):
+• Became Prime Minister May 10, 1940
+• Rallied Britain during darkest hours
+• "We shall fight on the beaches" speech
+• "Never surrender" determination
+• Formed alliance with FDR and Stalin
+• Directed war strategy
+
+Famous quotes:
+• "Never give in, never, never, never"
+• "This was their finest hour"
+• "Blood, toil, tears and sweat"
+• "The few" (praising RAF pilots)
+
+Post-war:
+• Lost 1945 election, returned 1951-1955
+• "Iron Curtain" speech (1946) - warned of Soviet threat
+• Won Nobel Prize in Literature (1953)
+• Wrote six-volume WWII history
+
+Legacy:
+• Saved Britain from Nazi invasion
+• One of greatest wartime leaders
+• Master orator and writer
+• Voted "Greatest Briton" in 2002 poll
+
+Death: January 24, 1965 - state funeral`;
+    }
+    
+    if (lower.includes('adolf hitler')) {
+      return `Adolf Hitler (1889-1945) - Nazi dictator responsible for WWII and the Holocaust
+
+Early life:
+• Born in Austria (April 20, 1889)
+• Failed artist in Vienna
+• Served in WWI, decorated for bravery
+• Bitter about German defeat
+
+Rise to power:
+• Joined German Workers' Party (1919), renamed Nazi Party
+• Beer Hall Putsch failed coup (1923)
+• Wrote "Mein Kampf" in prison
+• Gained power through elections and manipulation
+• Became Chancellor (January 1933)
+• Seized dictatorial powers after Reichstag fire
+
+Nazi Germany (1933-1945):
+• Established totalitarian dictatorship
+• Persecution of Jews, minorities, political opponents
+• Rebuilt German military (violated Versailles Treaty)
+• Annexed Austria and Czechoslovakia
+• Invaded Poland (Sept 1, 1939) - started WWII
+
+The Holocaust:
+• Systematic genocide of 6 million Jews
+• Also killed: Roma, disabled, political prisoners, others
+• Concentration and extermination camps
+• One of history's worst atrocities
+
+WWII:
+• Conquered most of Europe by 1941
+• Invaded Soviet Union (Operation Barbarossa)
+• Germany eventually defeated on all fronts
+• Committed suicide in Berlin bunker (April 30, 1945)
+
+Legacy:
+• Symbol of absolute evil and tyranny
+• Caused 70-85 million deaths in WWII
+• Devastated Europe
+• Led to creation of UN and human rights law
+• Warning about dangers of fascism and hatred`;
+    }
+    
+    if (lower.includes('napoleon bonaparte') || lower.includes('napoleon')) {
+      return `Napoleon Bonaparte (1769-1821) - French military genius and emperor
+
+Early life:
+• Born in Corsica (August 15, 1769)
+• Military academy graduate
+• Rose through ranks during French Revolution
+• Brilliant general by age 26
+
+Rise to power:
+• Italian campaigns (1796-97) brought fame
+• Egyptian campaign (1798-99)
+• Coup d'état (November 1799) - seized power
+• First Consul, then Emperor (1804)
+
+Military achievements:
+• Won over 60 battles
+• Conquered most of continental Europe
+• Defeated Austria, Prussia, Russia multiple times
+• Revolutionary tactics and strategy
+• Created Grande Armée
+
+Domestic reforms:
+• Napoleonic Code - modern legal system
+• Centralized government
+• Educational reforms
+• Bank of France
+• Public works and infrastructure
+
+Major campaigns:
+• Battle of Austerlitz (1805) - greatest victory
+• Invasion of Russia (1812) - disaster, 500,000+ died
+• Battle of Leipzig (1813) - "Battle of Nations"
+• Abdicated 1814, exiled to Elba
+
+The Hundred Days:
+• Escaped Elba (March 1815)
+• Returned to power for 100 days
+• Battle of Waterloo (June 18, 1815) - final defeat
+• Exiled to St. Helena
+
+Death: May 5, 1821 on St. Helena
+
+Legacy:
+• Changed European warfare forever
+• Spread revolutionary ideals
+• Legal and administrative reforms lasted
+• Inspired nationalism across Europe
+• Both admired and feared`;
+    }
+    
+    // Scientists & Inventors
+    if (lower.includes('albert einstein')) {
+      return `Albert Einstein (1879-1955) - Revolutionary physicist, genius of 20th century
+
+Early life:
+• Born in Germany (March 14, 1879)
+• Struggled in school but excelled in math/physics
+• Swiss patent clerk (1902-1909)
+• PhD from University of Zurich (1905)
+
+Miracle Year (1905):
+Published 4 groundbreaking papers:
+• Photoelectric effect (quantum theory) - won Nobel Prize 1921
+• Brownian motion (proved atoms exist)
+• Special relativity (E=mc²)
+• Mass-energy equivalence
+
+Major theories:
+• Special Relativity (1905)
+  - Time and space are relative
+  - Nothing travels faster than light
+  - E=mc² - mass-energy equivalence
+  
+• General Relativity (1915)
+  - Gravity is curvature of spacetime
+  - Predicted black holes
+  - Predicted gravitational waves (confirmed 2015)
+  - Changed our understanding of universe
+
+Career:
+• Professor in Switzerland, Prague, Berlin
+• Director of Kaiser Wilhelm Institute
+• Fled Nazi Germany (1933) to USA
+• Princeton Institute for Advanced Study
+
+Personal life:
+• Married twice, had children
+• Passionate about music (violin)
+• Pacifist and humanitarian
+• Supported civil rights
+• Warned FDR about atomic bomb possibility
+
+Famous quotes:
+• "Imagination is more important than knowledge"
+• "God does not play dice" (quantum mechanics debate)
+• "The most incomprehensible thing about the world is that it is comprehensible"
+
+Death: April 18, 1955
+
+Legacy:
+• Most influential physicist since Newton
+• Changed our understanding of reality
+• E=mc² most famous equation
+• Icon of genius`;
+    }
+    
+    if (lower.includes('isaac newton')) {
+      return `Isaac Newton (1643-1727) - Father of classical physics and mathematics
+
+Early life:
+• Born in England (January 4, 1643)
+• Cambridge University student
+• Plague year (1665-66) - most productive period
+  - Developed calculus
+  - Began work on optics and gravity
+
+Major discoveries:
+
+Laws of Motion (1687):
+1. Object at rest stays at rest unless acted upon
+2. F = ma (Force = mass × acceleration)
+3. Every action has equal and opposite reaction
+
+Law of Universal Gravitation:
+• All objects attract each other
+• Explained planetary motion
+• Applied on Earth and in space
+• Formula: F = G(m₁m₂)/r²
+
+Optics:
+• Light is made of particles (corpuscles)
+• White light composed of spectrum of colors
+• Built first reflecting telescope
+• Studied refraction and diffraction
+
+Mathematics:
+• Co-invented calculus (with Leibniz)
+• Binomial theorem
+• Methods for solving equations
+
+Major work:
+• "Principia Mathematica" (1687)
+  - Most influential science book ever
+  - Unified terrestrial and celestial mechanics
+  - Foundation of classical physics
+
+Other roles:
+• Warden/Master of Royal Mint
+• Member of Parliament
+• President of Royal Society
+• Knighted in 1705
+
+Personality:
+• Intense and obsessive
+• Secretive about work
+• Feuds with other scientists
+• Never married
+• Deeply religious
+
+Death: March 31, 1727
+
+Legacy:
+• Scientific Revolution completed
+• Physics dominated for 200+ years
+• Einstein's relativity built on his work
+• "Standing on shoulders of giants"`;
+    }
+    
+    if (lower.includes('marie curie')) {
+      return `Marie Curie (1867-1934) - Pioneer in radioactivity, first woman to win Nobel Prize
+
+Early life:
+• Born Maria Sklodowska in Warsaw, Poland (November 7, 1867)
+• Couldn't attend university in Poland (women banned)
+• Moved to Paris, studied at Sorbonne
+• Married Pierre Curie (1895), physicist
+
+Revolutionary research:
+• Coined term "radioactivity"
+• Discovered two elements:
+  - Polonium (named after Poland)
+  - Radium
+• Developed theory of radioactivity
+• Pioneered techniques to isolate radioactive isotopes
+
+Nobel Prizes:
+1. Physics (1903) - shared with Pierre and Henri Becquerel
+   - First woman to win Nobel Prize
+   - For radioactivity research
+   
+2. Chemistry (1911) - won alone
+   - Discovery of radium and polonium
+   - Only person to win Nobel in two sciences
+   - First person to win twice
+
+WWI service:
+• Developed mobile X-ray units ("petites Curies")
+• Equipped 20 vehicles, trained operators
+• X-rayed over 1 million soldiers
+• Director of Red Cross Radiological Service
+
+Challenges faced:
+• Sexism in male-dominated science
+• Denied membership in French Academy
+• Press scandals
+• Pierre died in accident (1906)
+• Raised two daughters alone
+
+Later career:
+• Professor at Sorbonne (first woman)
+• Director of Curie Institute
+• Promoted use of radium in medicine
+• Trained researchers
+
+Health:
+• Constant exposure to radiation
+• Developed aplastic anemia
+• Died July 4, 1934
+
+Legacy:
+• Opened science to women
+• Founded radiation therapy for cancer
+• Curie units measure radioactivity
+• Daughter Irène also won Nobel Prize (1935)
+• Remains in Panthéon, Paris`;
+    }
+    
+    // Revolutionary Figures
+    if (lower.includes('martin luther king') || lower.includes('mlk')) {
+      return `Martin Luther King Jr. (1929-1968) - Leader of American Civil Rights Movement
+
+Early life:
+• Born in Atlanta, Georgia (January 15, 1929)
+• Son of Baptist minister
+• PhD in theology from Boston University
+• Married Coretta Scott (1953)
+
+Civil Rights Leadership:
+• Montgomery Bus Boycott (1955-56)
+  - Rosa Parks' arrest sparked 381-day boycott
+  - Led to Supreme Court ruling against segregation
+  - King emerged as national leader
+
+• Southern Christian Leadership Conference (1957)
+  - Founded to coordinate civil rights efforts
+  - Promoted nonviolent resistance
+
+Major campaigns:
+• Birmingham Campaign (1963)
+  - "Letter from Birmingham Jail"
+  - Police violence shocked nation
+  
+• March on Washington (August 28, 1963)
+  - 250,000 people attended
+  - "I Have a Dream" speech
+  - One of greatest speeches in history
+  
+• Selma to Montgomery marches (1965)
+  - "Bloody Sunday" violence
+  - Led to Voting Rights Act
+
+Philosophy:
+• Nonviolent civil disobedience
+• Inspired by Gandhi and Jesus
+• Love conquers hate
+• Justice and equality for all
+
+Achievements:
+• Civil Rights Act (1964) - ended segregation
+• Voting Rights Act (1965) - protected voting rights
+• Nobel Peace Prize (1964) - youngest recipient at 35
+• Time Person of the Year (1963)
+
+Later work:
+• Opposed Vietnam War
+• Poor People's Campaign - economic justice
+• Expanded focus to poverty and war
+
+Assassination:
+• Shot in Memphis, Tennessee (April 4, 1968)
+• James Earl Ray convicted
+• National mourning, riots followed
+
+Legacy:
+• Most influential civil rights leader
+• Changed America's racial landscape
+• MLK Day national holiday (third Monday of January)
+• Inspired movements worldwide
+• "Injustice anywhere is a threat to justice everywhere"`;
+    }
+    
+    if (lower.includes('mahatma gandhi') || lower.includes('gandhi')) {
+      return `Mahatma Gandhi (1869-1948) - Leader of Indian independence through nonviolence
+
+Early life:
+• Born Mohandas Gandhi in Gujarat, India (October 2, 1869)
+• Studied law in London
+• Worked in South Africa (1893-1914)
+  - Faced discrimination
+  - Developed philosophy of nonviolent resistance (Satyagraha)
+  - Organized Indian community
+
+Return to India (1915):
+• Became leader of independence movement
+• "Mahatma" means "Great Soul"
+• Wore simple clothes, lived modestly
+• Promoted self-sufficiency (spinning wheel)
+
+Major campaigns:
+
+• Non-Cooperation Movement (1920-22)
+  - Boycott of British goods and institutions
+  - Promoted khadi (homespun cloth)
+  
+• Salt March (March-April 1930)
+  - 240-mile march to sea
+  - Made salt to protest British monopoly
+  - Massive civil disobedience followed
+  - Gandhi arrested
+  
+• Quit India Movement (1942)
+  - "Do or Die" speech
+  - Demanded immediate independence
+  - British arrested entire leadership
+
+Philosophy:
+• Ahimsa (nonviolence) - core principle
+• Satyagraha (truth force/soul force)
+• Civil disobedience
+• Religious tolerance
+• Simple living
+• Self-reliance
+
+Indian Independence (1947):
+• Britain granted independence August 15, 1947
+• Partition created Pakistan - Gandhi opposed
+• Communal violence between Hindus and Muslims
+• Gandhi fasted to stop violence
+
+Assassination:
+• Shot by Hindu nationalist Nathuram Godse
+• January 30, 1948 in New Delhi
+• Last words: "Hey Ram" (Oh God)
+
+Legacy:
+• Father of independent India
+• Proved nonviolence could defeat empire
+• Inspired civil rights movements worldwide
+• Influenced Martin Luther King Jr., Mandela, others
+• UN birthday (Oct 2) is International Day of Non-Violence
+• "Be the change you wish to see in the world"`;
+    }
+    
+    if (lower.includes('nelson mandela') || lower.includes('mandela')) {
+      return `Nelson Mandela (1918-2013) - Anti-apartheid leader, first Black president of South Africa
+
+Early life:
+• Born July 18, 1918 in Eastern Cape, South Africa
+• Studied law at University of Fort Hare
+• Moved to Johannesburg, became lawyer
+• Joined African National Congress (ANC) 1943
+
+Anti-apartheid activism:
+• Apartheid system (1948) - racial segregation
+• Mandela organized peaceful protests
+• Defiance Campaign (1952)
+• Freedom Charter (1955)
+• Rivonia Trial (1963-64)
+
+Imprisonment (1962-1990):
+• Arrested for sabotage and conspiracy
+• Sentenced to life in prison (1964)
+• Spent 18 years on Robben Island
+• 27 years total in prison
+• Refused conditional release offers
+• Became symbol of resistance
+• "Free Mandela" campaign worldwide
+
+Release and negotiations:
+• Released February 11, 1990 by President de Klerk
+• Led negotiations to end apartheid
+• Shared Nobel Peace Prize with de Klerk (1993)
+• Preached reconciliation, not revenge
+
+Presidency (1994-1999):
+• First democratic elections April 1994
+• First Black president of South Africa
+• Government of National Unity
+• Truth and Reconciliation Commission
+• New constitution
+• Focused on healing nation
+
+Post-presidency:
+• Elder statesman
+• HIV/AIDS awareness (son died of AIDS)
+• The Elders group (global leaders)
+• Humanitarian work
+
+Personal life:
+• Married three times (Winnie most famous)
+• Six children
+• Loved boxing as young man
+• Clan name: Madiba
+
+Death: December 5, 2013, age 95
+
+Legacy:
+• Symbol of freedom and reconciliation
+• Defeated apartheid without civil war
+• Showed forgiveness conquers hate
+• Inspired democracy movements worldwide
+• International Mandela Day (July 18)
+• "It always seems impossible until it's done"`;
     }
     
     // Math topics
