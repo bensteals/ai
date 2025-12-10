@@ -1,0 +1,554 @@
+(function() {
+  // Remove old instance if exists
+  const old = document.getElementById('tinyai');
+  if (old) old.remove();
+
+  // Inject styles
+  const style = document.createElement('style');
+  style.textContent = `
+    #tinyai * { margin: 0; padding: 0; box-sizing: border-box; }
+    #tinyai { position: fixed; bottom: 20px; right: 20px; width: 340px; background: white; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; z-index: 999999; }
+    #tinyai-header { background: linear-gradient(135deg, #9333ea 0%, #ec4899 100%); color: white; padding: 12px 16px; font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 8px; cursor: move; user-select: none; }
+    #tinyai-title { flex: 1; }
+    #tinyai-minimize { cursor: pointer; font-size: 18px; line-height: 1; margin-right: 8px; }
+    #tinyai-close { cursor: pointer; font-size: 20px; line-height: 1; }
+    #tinyai-content { display: block; }
+    #tinyai-content.minimized { display: none; }
+    #tinyai-messages { height: 320px; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: #f9fafb; }
+    .tinyai-msg { max-width: 85%; padding: 8px 12px; border-radius: 12px; font-size: 13px; line-height: 1.4; word-wrap: break-word; white-space: pre-wrap; }
+    .tinyai-user { background: linear-gradient(135deg, #9333ea 0%, #ec4899 100%); color: white; align-self: flex-end; border-bottom-right-radius: 4px; }
+    .tinyai-assistant { background: white; color: #1f2937; align-self: flex-start; border: 1px solid #e5e7eb; border-bottom-left-radius: 4px; }
+    .tinyai-loading { align-self: flex-start; background: white; border: 1px solid #e5e7eb; padding: 8px 12px; border-radius: 12px; border-bottom-left-radius: 4px; }
+    .tinyai-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #9333ea; margin: 0 2px; animation: tinyai-bounce 1.4s infinite ease-in-out both; }
+    .tinyai-dot:nth-child(1) { animation-delay: -0.32s; }
+    .tinyai-dot:nth-child(2) { animation-delay: -0.16s; }
+    @keyframes tinyai-bounce { 0%, 80%, 100% { transform: scale(0); } 40% { transform: scale(1); } }
+    #tinyai-input-area { display: flex; padding: 12px; background: white; border-top: 1px solid #e5e7eb; gap: 8px; }
+    #tinyai-input { flex: 1; border: 1px solid #d1d5db; border-radius: 20px; padding: 8px 12px; font-size: 13px; outline: none; }
+    #tinyai-input:focus { border-color: #9333ea; }
+    #tinyai-send { background: linear-gradient(135deg, #9333ea 0%, #ec4899 100%); color: white; border: none; border-radius: 50%; width: 36px; height: 36px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px; }
+    #tinyai-send:disabled { opacity: 0.5; cursor: not-allowed; }
+  `;
+  document.head.appendChild(style);
+
+  // Create container
+  const container = document.createElement('div');
+  container.id = 'tinyai';
+  container.innerHTML = `
+    <div id="tinyai-header">
+      <span>🤖</span>
+      <span id="tinyai-title">Benzai</span>
+      <span id="tinyai-minimize">−</span>
+      <span id="tinyai-close">×</span>
+    </div>
+    <div id="tinyai-content">
+      <div id="tinyai-messages">
+        <div class="tinyai-msg tinyai-assistant">Hi! I'm Tiny Claude. Ask me anything - I can explain concepts, write code, answer questions, and more! 🚀</div>
+      </div>
+      <div id="tinyai-input-area">
+        <input type="text" id="tinyai-input" placeholder="Ask me anything..." />
+        <button id="tinyai-send">▶</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(container);
+
+  const messagesDiv = document.getElementById('tinyai-messages');
+  const input = document.getElementById('tinyai-input');
+  const sendBtn = document.getElementById('tinyai-send');
+  const closeBtn = document.getElementById('tinyai-close');
+  const minimizeBtn = document.getElementById('tinyai-minimize');
+  const content = document.getElementById('tinyai-content');
+  const header = document.getElementById('tinyai-header');
+  const conversationHistory = [];
+
+  // Math solver function
+  function solveMath(text) {
+    try {
+      // Clean the input
+      let expr = text.toLowerCase()
+        .replace(/what is|what's|how much is|calculate|solve|compute|equals|=/gi, '')
+        .replace(/x/gi, '*')
+        .replace(/times/gi, '*')
+        .replace(/plus/gi, '+')
+        .replace(/minus/gi, '-')
+        .replace(/divided by|divide by/gi, '/')
+        .replace(/\^/g, '**')
+        .replace(/squared/gi, '**2')
+        .replace(/cubed/gi, '**3')
+        .replace(/\s+/g, '')  // Remove all spaces
+        .trim();
+      
+      // Validate it's a math expression
+      if (!/^[\d\+\-\*\/\(\)\.\*]+$/.test(expr)) {
+        throw new Error('Not a valid math expression');
+      }
+      
+      // Safely evaluate
+      const result = Function('"use strict"; return (' + expr + ')')();
+      
+      if (isNaN(result) || !isFinite(result)) {
+        return `I couldn't compute that. Please check your expression and try again.`;
+      }
+      
+      // Format the result nicely
+      const formatted = Number.isInteger(result) ? result : result.toFixed(6).replace(/\.?0+$/, '');
+      
+      let response = `**${text}** = **${formatted}**\n\n`;
+      
+      // Add extra info for interesting results
+      if (Math.abs(result) > 0.001) {
+        response += `📊 Additional formats:\n`;
+        response += `• Decimal: ${result}\n`;
+        if (Math.abs(result) >= 1000 || Math.abs(result) < 0.01) {
+          response += `• Scientific: ${result.toExponential(4)}\n`;
+        }
+        if (result > 0) {
+          response += `• Square root: ${Math.sqrt(result).toFixed(4)}\n`;
+        }
+      }
+      
+      return response;
+    } catch (e) {
+      // If math parsing fails, return error
+      return `I couldn't calculate that expression. Try formats like: "4*4", "15+27", or "(10+5)*3"`;
+    }
+  }
+
+  // Close and minimize buttons
+  closeBtn.onclick = () => container.remove();
+  minimizeBtn.onclick = () => {
+    content.classList.toggle('minimized');
+    minimizeBtn.textContent = content.classList.contains('minimized') ? '+' : '−';
+  };
+
+  // AI response with educated answers
+  async function getAIResponse(text) {
+    conversationHistory.push({ role: 'user', content: text });
+    
+    try {
+      // Try using a more advanced model for better responses
+      const response = await fetch('https://api-inference.huggingface.co/models/meta-llama/Llama-2-7b-chat-hf', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          inputs: `You are a knowledgeable AI assistant. Provide accurate, educated, and detailed answers.\n\nQuestion: ${text}\n\nAnswer:`,
+          parameters: {
+            max_new_tokens: 300,
+            temperature: 0.7,
+            top_p: 0.9,
+            return_full_text: false
+          }
+        })
+      });
+
+      const data = await response.json();
+      
+      if (response.ok && data[0]?.generated_text) {
+        const answer = data[0].generated_text.trim();
+        conversationHistory.push({ role: 'assistant', content: answer });
+        return answer;
+      }
+      
+      // Fallback to educated knowledge base
+      const answer = generateEducatedResponse(text);
+      conversationHistory.push({ role: 'assistant', content: answer });
+      return answer;
+    } catch (error) {
+      conversationHistory.pop();
+      return generateEducatedResponse(text);
+    }
+  }
+
+  // Educated knowledge base for comprehensive answers
+  function generateEducatedResponse(text) {
+    const lower = text.toLowerCase();
+    const original = text.trim();
+    
+    // Math calculations - check this FIRST before anything else
+    // Direct math expressions like "4x4", "4*4", "15+20"
+    if (/^\d+[\s]*[x\*\+\-\/\^][\s]*\d+/.test(original) || /^[\d\s\+\-\*\/\(\)\.\^]+$/.test(original)) {
+      return solveMath(original);
+    }
+    
+    // Word-based math: "what is 4x4", "calculate 5+5"
+    if (/(what is|what's|calculate|solve|compute)/i.test(original) && /\d+[\s]*[x\*\+\-\/\^][\s]*\d+/.test(original)) {
+      return solveMath(original);
+    }
+    
+    // Science topics
+    if (lower.includes('photosynthesis')) {
+      return `Photosynthesis is the biochemical process by which plants, algae, and some bacteria convert light energy into chemical energy. It occurs in two main stages:
+
+1. Light-dependent reactions (in thylakoids): Water molecules are split, releasing oxygen as a byproduct, and producing ATP and NADPH.
+
+2. Light-independent reactions/Calvin Cycle (in stroma): CO2 is fixed and reduced using ATP and NADPH to produce glucose.
+
+The overall equation: 6CO2 + 6H2O + light energy → C6H12O6 + 6O2
+
+This process is essential for life on Earth as it produces oxygen and forms the base of most food chains.`;
+    }
+    
+    if (lower.includes('quantum') && (lower.includes('computing') || lower.includes('computer'))) {
+      return `Quantum computing leverages quantum mechanical phenomena to process information. Key principles include:
+
+• Superposition: Quantum bits (qubits) can exist in multiple states simultaneously, unlike classical bits that are either 0 or 1.
+
+• Entanglement: Qubits can be correlated in ways that classical bits cannot, allowing for complex computational relationships.
+
+• Quantum interference: Amplifies correct answers while canceling incorrect ones.
+
+Applications include: cryptography, drug discovery, optimization problems, and machine learning. However, quantum computers face challenges like decoherence and error correction.
+
+Current leaders in quantum computing include IBM, Google, and various research institutions.`;
+    }
+    
+    if (lower.includes('black hole')) {
+      return `Black holes are regions of spacetime where gravity is so strong that nothing, not even light, can escape. They form when massive stars collapse under their own gravity after exhausting their nuclear fuel.
+
+Key properties:
+• Event horizon: The boundary beyond which nothing can escape
+• Singularity: The infinitely dense point at the center
+• Time dilation: Time slows near black holes due to extreme gravity
+
+Types: Stellar black holes (3-100 solar masses), supermassive black holes (millions to billions of solar masses, found at galaxy centers), and intermediate-mass black holes.
+
+Stephen Hawking predicted they emit "Hawking radiation" and could theoretically evaporate over time.`;
+    }
+    
+    if (lower.includes('dna') || lower.includes('genetic')) {
+      return `DNA (Deoxyribonucleic Acid) is the hereditary material in all living organisms. It's a double helix structure composed of:
+
+• Four nucleotide bases: Adenine (A), Thymine (T), Guanine (G), Cytosine (C)
+• Sugar-phosphate backbone
+• Complementary base pairing: A pairs with T, G pairs with C
+
+DNA's functions:
+1. Stores genetic information in sequences of bases
+2. Replicates during cell division
+3. Guides protein synthesis through transcription and translation
+
+Genes are specific DNA sequences that code for proteins. The Human Genome Project identified approximately 20,000-25,000 genes in human DNA.
+
+Applications: medicine, forensics, ancestry testing, and genetic engineering.`;
+    }
+    
+    // Technology topics
+    if (lower.includes('blockchain')) {
+      return `Blockchain is a distributed ledger technology that maintains a secure, decentralized record of transactions. 
+
+Key features:
+• Decentralization: No single point of control
+• Immutability: Once recorded, data is extremely difficult to alter
+• Transparency: All participants can view the transaction history
+• Consensus mechanisms: Methods like Proof of Work or Proof of Stake validate transactions
+
+How it works: Transactions are grouped into blocks, cryptographically linked to previous blocks, forming a chain. Each block contains a hash of the previous block, timestamp, and transaction data.
+
+Applications beyond cryptocurrency: supply chain management, smart contracts, voting systems, healthcare records, and digital identity verification.`;
+    }
+    
+    if (lower.includes('machine learning') || lower.includes('neural network')) {
+      return `Machine Learning (ML) is a subset of AI where systems learn from data without explicit programming.
+
+Main types:
+1. Supervised Learning: Models trained on labeled data (e.g., classification, regression)
+2. Unsupervised Learning: Finding patterns in unlabeled data (e.g., clustering)
+3. Reinforcement Learning: Learning through trial and error with rewards
+
+Neural networks are ML models inspired by the brain, consisting of layers of interconnected nodes (neurons). Deep learning uses neural networks with many layers.
+
+Common algorithms: Decision trees, Random forests, Support Vector Machines, Gradient boosting, and various neural network architectures (CNNs for images, RNNs for sequences, Transformers for language).
+
+Applications: image recognition, natural language processing, recommendation systems, autonomous vehicles, and medical diagnosis.`;
+    }
+    
+    // Programming topics
+    if (lower.includes('javascript') && !lower.includes('vs') && !lower.includes('versus')) {
+      return `JavaScript is a high-level, interpreted programming language primarily used for web development.
+
+Key features:
+• Prototype-based object-oriented programming
+• First-class functions
+• Dynamic typing
+• Event-driven and asynchronous (Promises, async/await)
+• Runs in browsers and on servers (Node.js)
+
+Core concepts:
+- Variables: let, const, var
+- Data types: primitives (number, string, boolean, null, undefined, symbol) and objects
+- Functions: regular, arrow, async
+- DOM manipulation for interactive web pages
+- ES6+ features: destructuring, spread operator, modules
+
+Popular frameworks/libraries: React, Vue, Angular, Node.js, Express.
+
+JavaScript is essential for modern web development, enabling interactive user interfaces and full-stack development.`;
+    }
+    
+    if (lower.includes('algorithm')) {
+      return `An algorithm is a step-by-step procedure or formula for solving a problem. In computer science, algorithms are the foundation of programming.
+
+Key properties:
+• Definiteness: Each step is precisely defined
+• Input: Zero or more inputs
+• Output: At least one output
+• Finiteness: Terminates after finite steps
+• Effectiveness: Steps are basic enough to be executed
+
+Algorithm analysis:
+- Time complexity: How execution time grows with input size (Big O notation)
+- Space complexity: Memory requirements
+- Common complexities: O(1), O(log n), O(n), O(n log n), O(n²), O(2ⁿ)
+
+Important algorithms:
+• Sorting: QuickSort, MergeSort, BubbleSort
+• Searching: Binary Search, Depth-First Search, Breadth-First Search
+• Dynamic Programming: Optimization technique
+• Graph algorithms: Dijkstra's, A*, Bellman-Ford
+
+Good algorithm design improves program efficiency dramatically.`;
+    }
+    
+    // History topics
+    if (lower.includes('world war') || lower.includes('ww2') || lower.includes('wwii')) {
+      return `World War II (1939-1945) was the deadliest conflict in human history, involving most of the world's nations.
+
+Key events:
+• Start: Germany invaded Poland (Sept 1, 1939)
+• Major theaters: European, Pacific, North African, Chinese
+• Turning points: Battle of Stalingrad, D-Day invasion, Battle of Midway
+• End: Germany surrendered May 8, 1945; Japan after atomic bombs in August 1945
+
+Major participants:
+- Axis Powers: Germany, Italy, Japan
+- Allied Powers: USA, UK, Soviet Union, China, France
+
+Impact:
+• 70-85 million deaths (3-4% of world population)
+• Holocaust: Systematic genocide of 6 million Jews
+• Led to creation of United Nations
+• Beginning of Cold War
+• Decolonization movements
+• Nuclear age began
+
+The war reshaped global politics, economics, and society for decades to come.`;
+    }
+    
+    // Math topics
+    if (lower.includes('calculus')) {
+      return `Calculus is the mathematical study of continuous change, divided into two main branches:
+
+1. Differential Calculus:
+• Derivatives measure rates of change
+• Applications: velocity, acceleration, optimization, curve slopes
+• Key concepts: limits, derivatives, chain rule, implicit differentiation
+
+2. Integral Calculus:
+• Integrals measure accumulation and area
+• Applications: area under curves, volume, total distance
+• Key concepts: antiderivatives, definite/indefinite integrals, fundamental theorem
+
+Fundamental Theorem of Calculus: Links differentiation and integration.
+
+Applications across fields:
+- Physics: motion, electricity, heat
+- Engineering: design optimization
+- Economics: marginal cost/revenue
+- Biology: population dynamics
+- Computer Science: algorithms, machine learning
+
+Pioneers: Isaac Newton and Gottfried Leibniz independently developed calculus in the 17th century.`;
+    }
+    
+    if (lower.includes('pythagorean theorem')) {
+      return `The Pythagorean Theorem states that in a right triangle, the square of the hypotenuse equals the sum of squares of the other two sides.
+
+Formula: a² + b² = c²
+
+Where:
+• a and b are the lengths of the legs (sides forming the right angle)
+• c is the length of the hypotenuse (longest side, opposite the right angle)
+
+Historical context:
+While named after Greek mathematician Pythagoras (c. 570-495 BCE), the theorem was known to Babylonians and Indians centuries earlier.
+
+Applications:
+• Distance calculations in coordinate geometry
+• Navigation and surveying
+• Construction and architecture
+• Computer graphics and game development
+• Physics problems involving vectors
+
+Example: If a = 3 and b = 4, then c² = 9 + 16 = 25, so c = 5.
+
+This forms a "Pythagorean triple" - integers satisfying the equation. Other common triples: (5,12,13), (8,15,17).`;
+    }
+    
+    // General knowledge
+    if (lower.includes('climate change') || lower.includes('global warming')) {
+      return `Climate change refers to long-term shifts in global temperatures and weather patterns, primarily driven by human activities since the Industrial Revolution.
+
+Main causes:
+• Greenhouse gas emissions (CO2, methane, nitrous oxide)
+• Fossil fuel combustion (coal, oil, natural gas)
+• Deforestation reducing carbon absorption
+• Industrial agriculture and livestock
+
+Effects observed:
+• Rising global temperatures (1.1°C since pre-industrial times)
+• Melting ice caps and glaciers
+• Rising sea levels
+• More frequent extreme weather events
+• Ocean acidification
+• Species extinction and habitat loss
+
+Scientific consensus:
+97% of climate scientists agree human activities are causing warming. Evidence includes ice core data, satellite measurements, and atmospheric observations.
+
+Solutions:
+- Renewable energy adoption
+- Energy efficiency improvements
+- Reforestation and conservation
+- Carbon capture technology
+- Policy changes and international cooperation (Paris Agreement)
+
+Addressing climate change requires global coordinated action.`;
+    }
+    
+    // Default educated response
+    if (lower.includes('what is') || lower.includes('what are')) {
+      const topic = text.split(/what is |what are /i)[1]?.split('?')[0];
+      return `${topic ? topic.charAt(0).toUpperCase() + topic.slice(1) : 'This topic'} is a complex subject that typically involves multiple concepts and perspectives.
+
+To provide you with the most accurate and comprehensive answer, I'd need to know:
+• What specific aspect interests you most?
+• What's your current level of understanding?
+• Are you looking for a technical explanation or a general overview?
+
+I can discuss historical context, practical applications, technical details, or real-world examples. What would be most helpful for you?`;
+    }
+    
+    if (lower.includes('how does') || lower.includes('how do')) {
+      return `This process typically involves several interconnected steps and mechanisms. The exact workings depend on various factors including:
+
+• The underlying principles (physical, chemical, biological, or computational)
+• Environmental conditions and constraints
+• Input parameters and initial conditions
+• The system's architecture or structure
+
+For a detailed explanation, I'd be happy to break down:
+1. The fundamental mechanisms at play
+2. Step-by-step process flow
+3. Key factors that influence the outcome
+4. Common variations or special cases
+
+Could you specify which aspect you'd like me to elaborate on? This will help me provide the most relevant and useful explanation.`;
+    }
+    
+    if (lower.includes('why')) {
+      return `This question touches on important causal relationships. The reasons typically involve:
+
+1. Historical factors: How did this develop over time?
+2. Scientific principles: What fundamental laws or mechanisms are at work?
+3. Practical considerations: What purposes does this serve?
+4. Social/cultural context: How do human factors influence this?
+
+Understanding "why" often requires examining multiple levels:
+• Immediate causes (proximate explanations)
+• Underlying reasons (ultimate explanations)
+• Contributing factors and conditions
+
+To give you the most insightful answer, could you tell me whether you're more interested in the scientific reasoning, historical development, practical applications, or philosophical implications?`;
+    }
+    
+    return `That's an interesting question! To provide you with a well-informed answer, I'd like to understand your question better.
+
+I can offer insights on topics including:
+• Science & Technology (physics, biology, chemistry, computer science)
+• Mathematics (algebra, calculus, statistics, geometry)
+• History & Social Sciences
+• Programming & Software Development
+• General Knowledge & Current Affairs
+
+Please feel free to:
+- Ask more specific questions
+- Request examples or explanations
+- Specify the level of detail you need (beginner, intermediate, advanced)
+
+What would you like to explore?`;
+  }
+
+  // Make draggable
+  let isDragging = false, offsetX, offsetY;
+  header.onmousedown = (e) => {
+    if (e.target.id === 'tinyai-close' || e.target.id === 'tinyai-minimize') return;
+    isDragging = true;
+    const rect = container.getBoundingClientRect();
+    offsetX = e.clientX - rect.left;
+    offsetY = e.clientY - rect.top;
+  };
+  
+  document.onmousemove = (e) => {
+    if (!isDragging) return;
+    container.style.left = (e.clientX - offsetX) + 'px';
+    container.style.top = (e.clientY - offsetY) + 'px';
+    container.style.right = 'auto';
+    container.style.bottom = 'auto';
+  };
+  
+  document.onmouseup = () => isDragging = false;
+
+  function addMessage(role, content) {
+    const div = document.createElement('div');
+    div.className = `tinyai-msg tinyai-${role}`;
+    div.textContent = content;
+    messagesDiv.appendChild(div);
+    messagesDiv.scrollTop = messagesDiv.scrollHeight;
+  }
+
+  function showLoading() {
+    const div = document.createElement('div');
+    div.className = 'tinyai-loading';
+    div.id = 'tinyai-loading';
+    div.innerHTML = '<span class="tinyai-dot"></span><span class="tinyai-dot"></span><span class="tinyai-dot"></span>';
+    messagesDiv.appendChild(div);
+    messagesDiv.scrollTop = messagesDiv.scrollHeight;
+  }
+
+  function removeLoading() {
+    const loading = document.getElementById('tinyai-loading');
+    if (loading) loading.remove();
+  }
+
+  async function sendMessage() {
+    const text = input.value.trim();
+    if (!text) return;
+
+    input.value = '';
+    input.disabled = true;
+    sendBtn.disabled = true;
+    
+    addMessage('user', text);
+    showLoading();
+    
+    const response = await getAIResponse(text);
+    
+    removeLoading();
+    addMessage('assistant', response);
+    
+    input.disabled = false;
+    sendBtn.disabled = false;
+    input.focus();
+  }
+
+  sendBtn.onclick = sendMessage;
+  input.onkeypress = (e) => {
+    if (e.key === 'Enter') sendMessage();
+  };
+
+  input.focus();
+  console.log('%c🤖 Benzai loaded! Drag to move, − to minimize, × to close.', 'color: #9333ea; font-size: 14px; font-weight: bold;');
+})();
